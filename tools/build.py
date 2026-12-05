@@ -229,10 +229,17 @@ def build_strings():
 # ---------------------------------------------------------------- catalog CRC
 def build_catalog():
     b = bytearray(open(orig(CATALOG), 'rb').read())
+    # 記錄：crc u32, size u32, a u32, b u32。a/b（字串表偏移）三筆相同但每版不同
+    # （26869276 以前 0x766/0x7a7，27056957 起不同）→ 找出三個 bundle 各只有一筆共用的那組
+    cands = []
     for rel in (LOC_BUNDLE, STR_BUNDLE, IMG_BUNDLE):
-        pat = struct.pack('<I', os.path.getsize(orig(rel))) + bytes.fromhex('66070000a7070000')
-        i = b.find(pat)
-        assert i > 0 and b.find(pat, i + 1) < 0, 'catalog record not unique: ' + rel
+        p = struct.pack('<I', os.path.getsize(orig(rel)))
+        cands.append({m.start(): bytes(b[m.start() + 4:m.start() + 12])
+                      for m in re.finditer(re.escape(p), b) if m.start() >= 4})
+    good = [t for t in set(cands[0].values()) if all(list(c.values()).count(t) == 1 for c in cands)]
+    assert len(good) == 1, 'catalog records: %r' % good
+    for c in cands:
+        i = next(i for i, t in c.items() if t == good[0])
         b[i - 4:i] = b'\0\0\0\0'
     return delta_from_bytes(CATALOG, bytes(b))
 
@@ -241,7 +248,8 @@ def build_catalog():
 def build_dll():
     b = bytearray(open(orig(DLL), 'rb').read())
     # NativeName: ldarg.0; callvirt get_Identifier; stloc.1; ldloca.s 1; call get_CultureInfo; stloc.0; ldloc.0; brtrue.s 7
-    pat = re.compile(rb'\x02\x6f...\x0a\x0b\x12\x01\x28...\x0a\x0a\x06\x2d\x07\x02\x6f...\x0a\x2a\x06\x6f...\x0a\x2a', re.S)
+    # 結尾不比對：27056957 起 else 分支多了幾個呼叫
+    pat = re.compile(rb'\x02\x6f...\x0a\x0b\x12\x01\x28...\x0a\x0a\x06\x2d\x07\x02\x6f...\x0a\x2a\x06\x6f...\x0a', re.S)
     ms = [m.start() for m in pat.finditer(b)]
     assert len(ms) == 1, ms
     off = ms[0] + 16
@@ -254,7 +262,14 @@ def build_dll():
 # ---------------------------------------------------------------- resources.assets（思源 TC 字型）
 def build_resources():
     src = list(load(A.fontsrc).files.values())[0]
-    tcfonts = {o.peek_name(): o for o in src.objects.values() if o.type.name == 'Font'}
+    # fontsrc 可以是從上一版 payload 重建的檔案（沒改的物件是零），讀不了的物件略過
+    tcfonts = {}
+    for o in src.objects.values():
+        if o.type.name == 'Font':
+            try:
+                tcfonts[o.peek_name()] = o
+            except Exception:
+                pass
     env = load(orig(RES))
     f = list(env.files.values())[0]
     changed = set()
@@ -392,7 +407,9 @@ def main():
     for rel in ORDER:
         print(DELTA_NAME[rel] + ':')
         # 字串表一律重做：strings.json 改了但遊戲沒更新時，也要套進新譯文
-        if rel != STR_BUNDLE and rel in PREVE and sha(orig(rel)) == PREVE[rel]['old_sha256']:
+        # aux（例如圖片 bundle 照搬 Logo 用的 shared bundle）也要沒變才能沿用：27056957 只改了 shared bundle
+        if rel != STR_BUNDLE and rel in PREVE and sha(orig(rel)) == PREVE[rel]['old_sha256'] and \
+                all(sha(orig(x['path'])) == x['sha256'] for x in PREVE[rel].get('aux', [])):
             files.append(reuse(rel))
         elif rel in BUILDERS:
             files.append(BUILDERS[rel]())
