@@ -42,7 +42,14 @@
    "size": 27243163,
    "sha256": "5c7915b993e59292399c808af796df5a2d65cf968e4a218c33d5b7bdd2316785",
    "url": "https://github.com/linyunchieh/dressmaker-zhtw/releases/download/v2.4.2/dressmaker-zhtw-payload-2.4.2.zip"
+  },
+  {
+   "version": "2.4.3",
+   "buildid": "27200779",
+   "size": 27243775,
+   "sha256": "17adc278e5b8be119189514e132ead8edfbd59431a136a9166d6525b7cc054f1",
+   "url": "https://github.com/linyunchieh/dressmaker-zhtw/releases/download/v2.4.3/dressmaker-zhtw-payload-2.4.3.zip"
   }
  ],
- "latest": "2.4.2"
+ "latest": "2.4.3"
 }
